@@ -44,9 +44,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\06_consultas.ps1 -
 
 | Archivo | Uso |
 |---|---|
-| sql/01_esquema.sql | DDL de las diez tablas, FK, claves únicas y CHECK |
-| sql/02_consultas_verificacion.sql | Conexión, tablas, observaciones, versiones, historial, métricas y errores |
-| sql/03_consultas_relacionales.sql | Conteos, cruce DPA/año con última versión, jerarquía e integridad |
+| ../sql/01_esquema.sql | DDL de las diez tablas, FK, claves únicas y CHECK |
+| ../sql/02_consultas_verificacion.sql | Conexión, tablas, observaciones, versiones, historial, métricas y errores |
+| ../sql/03_consultas_relacionales.sql | Conteos, cruce DPA/año con última versión, jerarquía e integridad |
 
 En pgAdmin: conecta a **OpenData local**, selecciona **opendata**, abre
 **Tools → Query Tool**, abre el SQL con el botón de carpeta y pulsa **F5**.
@@ -57,7 +57,7 @@ antes de volver a intentarlo.
 
 **01_esquema.sql no crea el usuario ni la base**: primero ejecuta 04, o crea y
 selecciona una base por tus propios medios. El paso 04 crea las tablas directamente
-desde `modelo.py`, que es la definición principal; el SQL es su equivalente
+desde `src/load/modelo.py`, que es la definición principal; el SQL es su equivalente
 revisable para ejecución manual. No necesitas ejecutar ambos.
 `IF NOT EXISTS` no modifica tablas existentes: futuras alteraciones de columnas
 requerirán migraciones. Las tablas etl_* antiguas se conservan.

@@ -1,6 +1,6 @@
 """Contadores y duración de una carga relacional, sin transacciones propias."""
 from decimal import Decimal
-from GestorPersistencia import ahora
+from src.load.GestorPersistencia import ahora
 
 class MonitorEjecucion:
     def __init__(self):

@@ -72,7 +72,7 @@ def iniciar():
         if not conn.execute("SELECT 1 FROM pg_database WHERE datname = 'opendata'").fetchone():
             conn.execute("CREATE DATABASE opendata OWNER opendata")
     os.environ["DATABASE_URL"] = f"postgresql+psycopg://opendata:{config['password']}@127.0.0.1:{config['port']}/opendata"
-    from GestorPersistencia import GestorPersistencia
+    from src.load.GestorPersistencia import GestorPersistencia
     gestor = GestorPersistencia()
     gestor.engine.dispose()
     print(f"PostgreSQL disponible: 127.0.0.1:{config['port']}/opendata (usuario opendata)", flush=True)
@@ -87,20 +87,20 @@ if __name__ == "__main__":
     elif action in {"iniciar", "verificar", "pruebas", "api", "web", "sql"}:
         config = iniciar()
         if action == "verificar":
-            run(sys.executable, ROOT / "verificar_postgres.py")
+            run(sys.executable, "-m", "tests.verificar_postgres")
         elif action == "pruebas":
-            run(sys.executable, "-m", "unittest", "-v", "test_relacional")
+            run(sys.executable, "-m", "unittest", "-v", "tests.test_relacional")
         elif action == "api":
-            run(sys.executable, "-m", "uvicorn", "api:app", "--host", "127.0.0.1", "--port", "8000", foreground=True)
+            run(sys.executable, "-m", "uvicorn", "src.api.api:app", "--host", "127.0.0.1", "--port", "8000", foreground=True)
         elif action == "web":
             print("Abre http://127.0.0.1:8501 y deja esta terminal abierta.", flush=True)
-            run(sys.executable, "-m", "streamlit", "run", "app.py", "--server.address", "127.0.0.1",
+            run(sys.executable, "-m", "streamlit", "run", "src/dashboard/app.py", "--server.address", "127.0.0.1",
                 "--server.port", "8501", "--server.headless", "true",
                 "--browser.gatherUsageStats", "false", foreground=True)
         elif action == "sql":
             os.environ["PGPASSWORD"] = config["password"]
             run(BIN / "psql.exe", "-X", "-v", "ON_ERROR_STOP=1", "-P", "pager=off",
                 "-h", "127.0.0.1", "-p", config["port"], "-U", "opendata", "-d", "opendata",
-                "-f", ROOT / "scripts" / "sql" / "02_consultas_verificacion.sql")
+                "-f", ROOT / "sql" / "02_consultas_verificacion.sql")
     else:
         raise SystemExit("Acciones: iniciar, detener, verificar, pruebas, api, web, sql")

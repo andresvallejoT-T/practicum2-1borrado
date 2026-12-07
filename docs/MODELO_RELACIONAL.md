@@ -2,7 +2,7 @@
 
 ## Esquema implementado
 
-La definición ejecutable está en `modelo.py`. `scripts/sql/01_esquema.sql` contiene el DDL
+La definición ejecutable está en `src/load/modelo.py`. `sql/01_esquema.sql` contiene el DDL
 equivalente para PostgreSQL. Incluye las diez entidades del diagrama:
 
 | Tabla | Finalidad y relaciones |
@@ -151,7 +151,7 @@ La suite crea y elimina exclusivamente esquemas temporales `test_etl_<uuid>`
 en PostgreSQL. Prueba recarga, versiones, preservación de ceros y jerarquía,
 FK/unicidad, rollback, valores inválidos, ausencia de cruces, reinterpretaciones
 y subida de dos archivos mediante AppTest y los botones del tablero.
-Para SQLite aislado: `python -m unittest -v test_relacional` sin DATABASE_URL.
+Para SQLite aislado: `python -m unittest -v tests.test_relacional` sin DATABASE_URL.
 
 La prueba del tablero usa el runtime de Streamlit con archivos subidos simulados;
 no sustituye una revisión visual de todos los navegadores. La API se prueba por

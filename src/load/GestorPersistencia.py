@@ -3,7 +3,7 @@ import os
 from datetime import datetime, timezone
 from sqlalchemy import create_engine, event, select, func, and_
 from sqlalchemy.pool import NullPool
-import modelo as m
+from src.load import modelo as m
 
 def ahora():
     return datetime.now(timezone.utc)

@@ -1,4 +1,4 @@
-"""ETL relacional: dos CSV, unión por DPA/año y carga atómica."""
+"""ETL relacional: dos fuentes (CSV o Excel), unión por DPA/año y carga atómica."""
 import hashlib
 import json
 import re
@@ -7,11 +7,12 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from sqlalchemy import select, insert, update, text
-from Extractor import Extractor
-from Transformador import Transformador
-from GestorPersistencia import GestorPersistencia, ahora
-from MonitorEjecucion import MonitorEjecucion
-import modelo as m
+from src.extract.Extractor import Extractor
+from src.transform.Transformador import Transformador
+from src.load.GestorPersistencia import GestorPersistencia, ahora
+from src.load.MonitorEjecucion import MonitorEjecucion
+from src.load import modelo as m
+from src.rutas import LOCAL
 
 
 class ErrorValidacion(ValueError):
@@ -46,10 +47,12 @@ class PipelineETL:
             raise ErrorValidacion("Fecha de actualización: usa AAAA-MM-DD") from exc
         archivo = Path(fuente.get("archivo", "datos.csv")).name
         contenido = fuente["contenido"]
-        raw = self.extractor.leer_csv_contenido(contenido, archivo)
+        formato = self.extractor.formato(archivo)
+        raw = self.extractor.leer_contenido(contenido, archivo, hoja=fuente.get("hoja"),
+                                            fila_encabezado=fuente.get("fila_encabezado"))
         self._filas_actuales = len(raw)
         if not raw:
-            raise ErrorValidacion("El CSV no contiene filas")
+            raise ErrorValidacion("El archivo no contiene filas")
         transformador = Transformador(raw)
         rows = transformador.normalizar_columnas()
         reglas = dict(self.reglas)
@@ -117,7 +120,7 @@ class PipelineETL:
                 observaciones[llave] = valor
         if meta["estructura"] == "registro":
             observaciones = {k: Decimal(len(v)) for k, v in rucs.items()}
-        return {"meta": meta, "archivo": archivo, "contenido": contenido,
+        return {"meta": meta, "archivo": archivo, "formato": formato, "contenido": contenido,
                 "hash": hashlib.sha256(contenido).hexdigest(), "filas": len(raw),
                 "observaciones": observaciones, "territorios": territorios,
                 "duplicados": duplicados, "reglas": reglas}
@@ -180,7 +183,7 @@ class PipelineETL:
                         fid = src["id"]
                     else:
                         fid = self._id(conn, m.fuente, {"nombre": meta["nombre"], "publicador": meta["publicador"],
-                            "url_descarga": meta["url_descarga"], "licencia": meta["licencia"], "formato": "CSV",
+                            "url_descarga": meta["url_descarga"], "licencia": meta["licencia"], "formato": p["formato"],
                             "estructura": meta["estructura"], "descripcion": meta.get("descripcion", ""), "creado_en": ahora()})
                     ind = conn.execute(select(m.indicador).where(m.indicador.c.codigo == meta["indicador_codigo"])).mappings().first()
                     if ind and (ind["fuente_id"] != fid or ind["unidad"] != meta["unidad"]):
@@ -194,9 +197,9 @@ class PipelineETL:
                     if version:
                         vid = version["id"]
                     else:
-                        archive = Path(__file__).resolve().parent / ".local" / "archivos"
+                        archive = LOCAL / "archivos"
                         archive.mkdir(parents=True, exist_ok=True)
-                        path = archive / (p["hash"] + ".csv")
+                        path = archive / (p["hash"] + Path(p["archivo"]).suffix.lower())
                         if not path.exists():
                             path.write_bytes(p["contenido"])
                         vid = self._id(conn, m.version_fuente, {

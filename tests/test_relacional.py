@@ -10,10 +10,11 @@ import uuid
 from sqlalchemy import create_engine, text, select, func, insert
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
-from PipelineETL import PipelineETL, ErrorValidacion
-from GestorPersistencia import ahora
-from demo import fuentes_demo
-import modelo as m
+from src.PipelineETL import PipelineETL, ErrorValidacion
+from src.load.GestorPersistencia import ahora
+from src.demo import fuentes_demo
+from src.load import modelo as m
+from src.rutas import ROOT
 
 
 class ModeloRelacionalTests(unittest.TestCase):
@@ -164,7 +165,7 @@ class ModeloRelacionalTests(unittest.TestCase):
         st.cache_resource.clear()
         os.environ["DATABASE_URL"] = self.url
         try:
-            app = AppTest.from_file(str(Path(__file__).parent / "app.py")).run(timeout=30)
+            app = AppTest.from_file(str(ROOT / "src" / "dashboard" / "app.py")).run(timeout=30)
             self.assertFalse(app.exception)
             for idx, fuente in enumerate(self.fuentes):
                 meta = fuente["metadatos"]

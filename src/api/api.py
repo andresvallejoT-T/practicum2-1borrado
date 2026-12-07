@@ -4,8 +4,8 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from GestorPersistencia import GestorPersistencia
-import modelo as m
+from src.load.GestorPersistencia import GestorPersistencia
+from src.load import modelo as m
 
 app = FastAPI(title="OpenData ETL API", version="2.0.0",
     description="Fuentes y observaciones relacionales, versiones y cruce por DPA/año.")

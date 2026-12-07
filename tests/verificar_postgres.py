@@ -8,9 +8,9 @@ import sys
 import time
 from urllib.request import urlopen
 from sqlalchemy import text, select, func
-from PipelineETL import PipelineETL
-from demo import fuentes_demo
-import modelo as m
+from src.PipelineETL import PipelineETL
+from src.demo import fuentes_demo
+from src.load import modelo as m
 
 def comprobar(condicion, mensaje):
     if not condicion:
@@ -37,7 +37,7 @@ def main():
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         with Path(".local/api-prueba.log").open("w", encoding="utf-8") as log:
-            proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "api:app", "--host", "127.0.0.1", "--port", str(port)],
+            proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "src.api.api:app", "--host", "127.0.0.1", "--port", str(port)],
                 stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
             try:
                 for _ in range(80):
