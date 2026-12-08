@@ -8,20 +8,26 @@ tablero.
 |---|---|---|
 | Estructura del proyecto | carpetas `src/`, `data/`, `docs/`, `sql/`, `tests/` | Hecho |
 | Extracción | `src/extract/Extractor.py` (CSV y Excel) | Hecho: lee ambos archivos reales |
-| Transformación | `src/transform/Transformador.py` | Pendiente: adaptar a los archivos reales |
-| Carga | `src/load/` + `sql/01_esquema.sql` | Funciona con datos en formato `codigo_dpa, anio, valor` |
+| Transformación | `src/transform/fuentes.py` (perfiles INEC y SRI) + `Transformador.py` | Hecho: ambos archivos se transforman, cargan y cruzan por DPA/año |
+| Carga | `src/load/` + `sql/01_esquema.sql` | Hecho: carga atómica, métricas de filas filtradas y rechazadas |
 | API y tablero | `src/api/`, `src/dashboard/` | Funcionan sobre lo cargado |
-| Pruebas | `tests/` | Pruebas con datos sintéticos; faltan pruebas con los archivos reales |
+| Pruebas | `tests/` | Extractor, transformación, pipeline y tablero; incluyen los archivos reales si están en `data/raw/` |
 
-## Próximos pasos (transformación)
+## Resultado con los archivos reales
 
-1. **INEC**: elegir la hoja (p. ej. `3.1` o `3.3` para población total, `3.7`
-   para indicadores), quitar las filas `Total`/`Total Nacional`, despivotar
-   las columnas por año a filas y renombrar
-   `Código Cantón → codigo_dpa`, `Cantón → territorio`, `Provincia → provincia`.
-2. **SRI**: derivar `anio` de `FECHA_INICIO_ACTIVIDADES`, filtrar fechas
-   anómalas y la provincia `ELECTRONICO`, y asignar `codigo_dpa` cruzando
-   provincia + cantón normalizados con el catálogo del INEC.
-3. Decidir el indicador del SRI: RUC nuevos por año (inicio de actividades) o
-   RUC activos (según `ESTADO_CONTRIBUYENTE`).
-4. Ejecutar `PipelineETL` con ambas fuentes y añadir pruebas en `tests/`.
+Con la hoja `3.3` (población total) y el SRI de Loja desde 2010:
+
+- INEC: 5 746 observaciones (221 cantones × 26 años), 0 rechazadas.
+- SRI: 272 observaciones (16 cantones de Loja × 17 años) de RUC nuevos por
+  año. Hubo 46 filas rechazadas por fechas anómalas y una completitud de 99,98 %.
+- 272 coincidencias cantón/año entre las dos fuentes. Una segunda carga no
+  duplica datos.
+
+## Próximos pasos
+
+1. Decidir el indicador final del SRI: RUC nuevos por año (por defecto) o solo
+   activos (`estados: ["ACTIVO"]`).
+2. Calcular indicadores derivados, como RUC nuevos por cada 1 000 habitantes, en
+   la API o el tablero.
+3. Revisar con el equipo los cantones del SRI que no tienen DPA (p. ej. `SEVILLA DON
+   BOSCO` y `BORBON`, que son parroquias) si se incluyen otras provincias.

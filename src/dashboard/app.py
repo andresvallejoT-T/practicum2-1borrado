@@ -185,7 +185,9 @@ carga, catalogos, datos, cruce, monitoreo, api_tab = st.tabs(
     ["⬆️ Integrar fuentes", "📚 Catálogo", "🗂️ Datos", "📊 Cruce territorial", "🛰️ Monitoreo", "🔌 API"])
 with carga:
     st.subheader("Integrar dos indicadores por territorio y año")
-    st.info("CSV agregado: codigo_dpa, territorio, provincia, anio, valor. "
+    st.info("Para los archivos reales usa la transformación INEC (estructura agregada, hoja 3.x) "
+            "y SRI (estructura registro). Transformación genérica: "
+            "CSV agregado: codigo_dpa, territorio, provincia, anio, valor. "
             "CSV de registros: reemplaza valor por ruc (se cuentan RUC distintos por DPA/año). "
             "Para parroquias incluye canton; para provincias no se exige provincia. "
             "Mantén DPA y RUC como texto, con sus ceros iniciales.")
@@ -224,6 +226,27 @@ with carga:
                     hoja = st.selectbox("Hoja de Excel", hojas, key=f"hoja_{idx}")
                 except Exception as exc:  # archivo dañado o no es Excel
                     errores.append(f"Fuente {idx + 1}: no se pudo abrir el Excel ({exc})")
+            perfil = st.selectbox("Transformación", ["generico", "inec", "sri"], key=f"perfil_{idx}",
+                format_func={"generico": "Genérica (columnas ya en formato DPA/año)",
+                             "inec": "INEC – tabulado de población",
+                             "sri": "SRI – catastro RUC (necesita la otra fuente INEC)"}.get)
+            transformacion = {"perfil": perfil}
+            if perfil == "inec":
+                transformacion["sexo"] = st.selectbox("Sexo (hojas por edad/etapa)", ["Total", "Hombre", "Mujer"],
+                                                      key=f"sexo_{idx}")
+                indicador = st.text_input("Indicador (solo hojas con columna Año, p. ej. 3.7)", key=f"ind_inec_{idx}",
+                                          help="Ejemplo: Razón de Dependencia Total")
+                area = st.selectbox("Área (solo hojas con área)", ["", "Urbano", "Rural"], key=f"area_{idx}")
+                if indicador.strip():
+                    transformacion["indicador"] = indicador.strip()
+                if area:
+                    transformacion["area"] = area
+            elif perfil == "sri":
+                transformacion["anio_min"] = int(st.number_input("Desde el año", 1900, 2100, 2010, key=f"anio_min_{idx}"))
+                estados = st.multiselect("Estados del contribuyente (vacío = todos)",
+                                         ["ACTIVO", "PASIVO", "SUSPENDIDO"], key=f"estados_{idx}")
+                if estados:
+                    transformacion["estados"] = estados
             renombres = st.text_area("Renombrar columnas (JSON)", value="{}", key=f"renombres_{idx}",
                 help='Ejemplo: {"dpa_canton": "codigo_dpa", "poblacion": "valor", "nombre_canton": "territorio"}')
             try:
@@ -238,7 +261,8 @@ with carga:
                 indicador_codigo=codigo, indicador_nombre=indicador_nombre, unidad=unidad)
             if archivo is not None:
                 fuentes.append(dict(nombre=nombre, archivo=archivo.name, contenido=archivo.getvalue(), hoja=hoja,
-                                    metadatos=meta, reglas={"renombrar_columnas": mapa}))
+                                    metadatos=meta, reglas={"renombrar_columnas": mapa},
+                                    transformacion=transformacion))
     for error in errores:
         st.error(error)
     if st.button("Validar compatibilidad", disabled=len(fuentes) != 2 or bool(errores)):

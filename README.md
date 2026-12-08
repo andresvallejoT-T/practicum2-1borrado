@@ -56,6 +56,52 @@ detección falla en alguna hoja, pasa `fila_encabezado=` (1 = primera fila).
 En el tablero, al subir un Excel aparece un selector de hoja.
 Ver [docs/catalogo_fuentes.md](docs/catalogo_fuentes.md).
 
+## Transformación de las fuentes reales
+
+`src/transform/fuentes.py` lleva cada fuente al formato que carga el pipeline
+(`codigo_dpa`, `territorio`, `provincia`, `anio` y `valor` o `ruc`):
+
+| Perfil | Clase | Qué hace |
+|---|---|---|
+| `inec` | `TransformadorINEC` | Hojas anchas (3.1–3.6): toma la fila `Total` (o la `categoria` indicada) y el `sexo` (`Total`, `Hombre`, `Mujer`) y pasa las columnas por año a filas. Hojas largas (3.7, 3.8): pide `indicador` (p. ej. `Razón de Dependencia Total`) y, si hay columna Área, `area`. Quita `Total Nacional` y valida códigos DPA, años y números. |
+| `sri` | `TransformadorSRI` | Valida el RUC (13 dígitos), saca el año de `FECHA_INICIO_ACTIVIDADES` y asigna el DPA del cantón con el `CatalogoDPA` armado desde la hoja del INEC. Opciones: `anio_min`, `anio_max`, `estados`, `provincias`. |
+
+Las filas descartadas se cuentan aparte: las **filtradas** (otra categoría,
+años o estados fuera de lo pedido) y las **rechazadas** (datos inválidos).
+Las rechazadas se guardan en las métricas de calidad y bajan la completitud.
+
+```python
+from src.PipelineETL import PipelineETL
+from src.rutas import DATA_RAW
+
+def meta(nombre, codigo, estructura):
+    return {"nombre": nombre, "publicador": "INEC/SRI", "url_descarga": "…", "licencia": "…",
+            "fecha_actualizacion": "2026-01-01", "indicador_codigo": codigo,
+            "indicador_nombre": codigo, "unidad": "…", "estructura": estructura}
+
+fuentes = [
+    {"nombre": "INEC", "archivo": "Tabulados_Estimacion_Proyeccion_v2.xlsx", "hoja": "3.3",
+     "contenido": (DATA_RAW / "Tabulados_Estimacion_Proyeccion_v2.xlsx").read_bytes(),
+     "metadatos": meta("INEC", "inec_poblacion", "agregada"), "transformacion": {"perfil": "inec"}},
+    {"nombre": "SRI", "archivo": "SRI_RUC_Loja.csv",
+     "contenido": (DATA_RAW / "SRI_RUC_Loja.csv").read_bytes(),
+     "metadatos": meta("SRI", "sri_ruc_nuevos", "registro"),
+     "transformacion": {"perfil": "sri", "anio_min": 2010, "provincias": ["LOJA"]}},
+]
+PipelineETL().ejecutar_dos_fuentes_csv(fuentes)
+```
+
+En el tablero, elige la transformación **INEC** o **SRI** en cada fuente.
+
+## Pruebas
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -t .
+```
+
+Las pruebas usan datos sintéticos. Si los archivos reales están en
+`data/raw/`, también se prueban con ellos.
+
 ## Instalación desde cero para compañeros (Windows de 64 bits)
 
 ### Opción automática: carpeta scripts

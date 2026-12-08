@@ -22,6 +22,8 @@ Columnas: `NUMERO_RUC`, `RAZON_SOCIAL`, `CODIGO_JURISDICCION`,
 `DESCRIPCION_PARROQUIA_EST`, `CODIGO_CIIU`, `ACTIVIDAD_ECONOMICA`,
 `AGENTE_RETENCION`, `ESPECIAL`.
 
+Transformación: perfil `sri` (`TransformadorSRI` en `src/transform/fuentes.py`).
+
 Observaciones para la transformación:
 
 - **No trae código DPA**, solo nombres en mayúsculas y sin tildes
@@ -57,6 +59,8 @@ Hojas útiles para cruzar con el SRI (nivel cantonal):
 Las hojas `Índice`, `Metadatos`, `Guía Gráficos` y las de gráficos
 (`x.9`–`x.12`) no son tablas de datos.
 
+Transformación: perfil `inec` (`TransformadorINEC` en `src/transform/fuentes.py`).
+
 Observaciones para la transformación:
 
 - Trae `Código Provincia` (2 dígitos) y `Código Cantón` (4 dígitos) como texto
@@ -67,3 +71,5 @@ Observaciones para la transformación:
 - Incluyen filas de subtotal (`Edad = Total`) y una fila final
   `Total Nacional`: deben filtrarse para no duplicar cifras.
 - Los valores están al 30 de junio de cada año.
+- Desde 2023 las columnas se llaman `Proyecciones - AAAA - …` en lugar de
+  `Estimaciones - AAAA - …`. El transformador acepta ambos nombres.
