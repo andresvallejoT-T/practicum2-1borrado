@@ -42,12 +42,13 @@ hasta la carga:
 | I05 | Se descarta la fila `Total Nacional` (filtrada) |
 | I06 | Códigos que Excel guardó como número (`7`) se completan con ceros (`07`) |
 | I07 | El código de cantón debe empezar por el código de su provincia |
-| I08 | Valores no numéricos o negativos cancelan la carga |
+| I08 | Valores nulos, no numéricos o fuera del rango `valor_min`–`valor_max` (por defecto ≥ 0) cancelan la carga |
 
 ## Perfil SRI (`TransformadorSRI`)
 
 | Código | Regla | Clasificación |
 |---|---|---|
+| S00 | RUC, fecha, provincia y cantón no pueden estar vacíos | Rechazada |
 | S01 | RUC de 13 dígitos | Rechazada si no |
 | S02 | El año sale de `FECHA_INICIO_ACTIVIDADES` (`AAAA-MM-DD hh:mm:ss`, `AAAA-MM-DD`, `DD/MM/AAAA`) | Rechazada si la fecha es ilegible |
 | S03 | Años anteriores a 1900 o futuros son fechas anómalas | Rechazada |
@@ -62,3 +63,12 @@ Por cada versión de fuente cargada (tabla `metrica_calidad`):
 `completitud` (% de filas no rechazadas), `rechazadas_transformacion`,
 `filtradas_transformacion`, `duplicados`, `territorios_sin_cruce` y
 `observaciones_cargadas`.
+
+## Bitácora de validación (desde la semana 10)
+
+- Cada fila **rechazada** (reglas S00, S01, S02, S03, S06) se guarda en
+  `error_ejecucion` con la fila del archivo, la columna, el valor original y la
+  regla (`regla.codigo = validacion_S0x`). Se guardan hasta 100 filas por regla
+  en cada ejecución; el total exacto queda en la métrica `rechazo_<motivo>`.
+- Si hubo filas rechazadas, la ejecución queda en estado `parcial`. Si una
+  regla cancela la carga, queda `fallida` y no se guarda ningún dato.

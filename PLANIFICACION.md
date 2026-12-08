@@ -24,8 +24,8 @@ Cada avance tiene su propia rama, que sale de la anterior, y un resumen en
 | 7 | 16-22 nov | Extractor funcional para las dos fuentes (CSV y Excel) | `reestructura-extractor-excel` | Hecho |
 | 8 | 23-29 nov | Módulo de transformación y documento de reglas v1 | `transformacion-inec-sri` (+ reglas en semana 9) | Hecho |
 | 9 | 30 nov-6 dic | Carga idempotente en la base de datos | `semana-09-carga-idempotente` | Hecho |
-| 10 | 7-13 dic | Pipeline de extremo a extremo con registro de ejecuciones | — | Siguiente |
-| 11 | 14-20 dic | API básica funcionando | — | Pendiente |
+| 10 | 7-13 dic | Pipeline de extremo a extremo con registro de ejecuciones | `semana-10-validacion-cli` | Hecho (falta probar la tarea programada y PostgreSQL) |
+| 11 | 14-20 dic | API básica funcionando | — | Siguiente |
 | 12 | 21-27 dic | Tablero v1 | — | Pendiente |
 | 13 | 28 dic-3 ene | Informe experimental borrador | — | Pendiente |
 | 14 | 4-10 ene | Entrega final y demo | — | Pendiente |

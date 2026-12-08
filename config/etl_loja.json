@@ -1,0 +1,38 @@
+{
+  "_nota": "Configuración del pipeline para Loja. Las rutas son relativas a la raíz del proyecto. Completa url_descarga, licencia y fecha_actualizacion con los datos oficiales del catálogo de fuentes v1.",
+  "fuentes": [
+    {
+      "nombre": "INEC Estimaciones y Proyecciones de Población",
+      "archivo": "data/raw/Tabulados_Estimacion_Proyeccion_v2.xlsx",
+      "hoja": "3.3",
+      "metadatos": {
+        "publicador": "Instituto Nacional de Estadística y Censos (INEC)",
+        "url_descarga": "https://www.ecuadorencifras.gob.ec",
+        "licencia": "Datos abiertos INEC (verificar en catálogo v1)",
+        "fecha_actualizacion": "2026-11-11",
+        "estructura": "agregada",
+        "indicador_codigo": "inec_poblacion_total",
+        "indicador_nombre": "Población total proyectada al 30 de junio",
+        "unidad": "personas",
+        "descripcion": "Hoja 3.3, fila Total por cantón, Revisión 2024"
+      },
+      "transformacion": {"perfil": "inec", "sexo": "Total", "categoria": "Total", "valor_min": 0}
+    },
+    {
+      "nombre": "SRI Catastro RUC Loja",
+      "archivo": "data/raw/SRI_RUC_Loja.csv",
+      "metadatos": {
+        "publicador": "Servicio de Rentas Internas (SRI)",
+        "url_descarga": "https://www.sri.gob.ec",
+        "licencia": "Datos abiertos SRI (verificar en catálogo v1)",
+        "fecha_actualizacion": "2026-11-11",
+        "estructura": "registro",
+        "indicador_codigo": "sri_ruc_nuevos",
+        "indicador_nombre": "RUC con inicio de actividades en el año",
+        "unidad": "contribuyentes",
+        "descripcion": "RUC distintos por cantón y año de inicio de actividades"
+      },
+      "transformacion": {"perfil": "sri", "anio_min": 2010, "provincias": ["LOJA"]}
+    }
+  ]
+}

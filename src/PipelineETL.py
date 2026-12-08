@@ -9,8 +9,8 @@ from pathlib import Path
 from sqlalchemy import select, insert, update, text
 from src.extract.Extractor import Extractor
 from src.transform.Transformador import Transformador
-from src.transform.fuentes import (CatalogoDPA, ErrorTransformacion, TransformadorINEC,
-                                  TransformadorSRI)
+from src.transform.fuentes import (REGLAS_RECHAZO, CatalogoDPA, ErrorTransformacion,
+                                  TransformadorINEC, TransformadorSRI)
 from src.load.GestorPersistencia import GestorPersistencia, ahora
 from src.load.MonitorEjecucion import MonitorEjecucion
 from src.load import modelo as m
@@ -64,12 +64,12 @@ class PipelineETL:
         return [self.preparar(f, catalogo) for f in fuentes]
 
     def _transformar(self, fuente, raw, catalogo):
-        """Aplica el perfil de la fuente; devuelve (filas, rechazadas, filtradas)."""
+        """Aplica el perfil; devuelve (filas, rechazadas, filtradas, rechazos, detalles)."""
         opciones = dict(fuente.get("transformacion") or {})
         perfil = self._perfil(fuente)
         opciones.pop("perfil", None)
         if perfil is None:
-            return raw, 0, 0
+            return raw, 0, 0, {}, []
         try:
             if perfil == "inec":
                 resultado = TransformadorINEC(**opciones).transformar(raw)
@@ -81,7 +81,8 @@ class PipelineETL:
             raise ErrorValidacion(f"Opciones de transformación inválidas: {exc}") from exc
         except ErrorTransformacion as exc:
             raise ErrorValidacion(str(exc), exc.fila, exc.columna, exc.valor) from exc
-        return resultado.filas, resultado.filas_rechazadas, resultado.filas_filtradas
+        return (resultado.filas, resultado.filas_rechazadas, resultado.filas_filtradas,
+                dict(resultado.rechazos), resultado.detalles)
 
     def preparar(self, fuente, catalogo=None):
         self._filas_actuales = 0
@@ -111,7 +112,8 @@ class PipelineETL:
             raise ErrorValidacion("El perfil INEC produce estructura agregada")
         if self._perfil(fuente) == "sri" and meta["estructura"] != "registro":
             raise ErrorValidacion("El perfil SRI produce estructura registro")
-        filas, rechazadas_transformacion, filtradas_transformacion = self._transformar(fuente, raw, catalogo)
+        (filas, rechazadas_transformacion, filtradas_transformacion,
+         rechazos_por_motivo, detalles_rechazo) = self._transformar(fuente, raw, catalogo)
         transformador = Transformador(filas)
         rows = transformador.normalizar_columnas()
         reglas = dict(self.reglas)
@@ -185,6 +187,7 @@ class PipelineETL:
                 "duplicados": duplicados, "reglas": reglas,
                 "rechazadas_transformacion": rechazadas_transformacion,
                 "filtradas_transformacion": filtradas_transformacion,
+                "rechazos_por_motivo": rechazos_por_motivo, "detalles_rechazo": detalles_rechazo,
                 "transformacion": fuente.get("transformacion") or {}}
 
     def previsualizar(self, fuentes):
@@ -206,6 +209,26 @@ class PipelineETL:
             raise ErrorValidacion("Usa códigos de indicador distintos para las dos fuentes")
         if not set(preparados[0]["observaciones"]) & set(preparados[1]["observaciones"]):
             raise ErrorValidacion("Las fuentes no comparten ningún DPA y año; revisa nivel territorial y periodo")
+
+    def _registrar_rechazos(self, conn, eid, vid, detalles):
+        """Bitácora: una fila de error_ejecucion por fila rechazada (con tope por motivo)."""
+        if not detalles:
+            return
+        reglas = {}
+        for motivo in sorted({d.motivo for d in detalles}):
+            codigo, nombre, descripcion = REGLAS_RECHAZO[motivo]
+            codigo_regla = f"validacion_{codigo}"
+            rid = conn.execute(select(m.regla.c.id).where(m.regla.c.codigo == codigo_regla)).scalar()
+            if rid is None:
+                rid = self._id(conn, m.regla, {"codigo": codigo_regla, "nombre": nombre,
+                                               "tipo": "validacion", "descripcion": descripcion})
+            reglas[motivo] = rid
+        registrado = ahora()
+        conn.execute(insert(m.error_ejecucion), [
+            {"ejecucion_id": eid, "version_fuente_id": vid, "regla_id": reglas[d.motivo],
+             "fila_origen": d.fila, "columna": d.columna, "valor_original": d.valor,
+             "tipo_error": d.motivo, "mensaje": REGLAS_RECHAZO[d.motivo][2], "registrado_en": registrado}
+            for d in detalles])
 
     @staticmethod
     def _id(conn, tabla, valores):
@@ -302,6 +325,9 @@ class PipelineETL:
                         "filtradas_transformacion": (p["filtradas_transformacion"], "filas"),
                         "territorios_sin_cruce": (len(set(p["observaciones"]) - comunes), "territorios_anio"),
                         "observaciones_cargadas": (n, "observaciones")}
+                    for motivo, cantidad in sorted(p["rechazos_por_motivo"].items()):
+                        metricas[f"rechazo_{motivo}"] = (cantidad, "filas")
+                    self._registrar_rechazos(conn, eid, vid, p["detalles_rechazo"])
                     for codigo, (valor, unidad) in metricas.items():
                         conn.execute(insert(m.metrica_calidad).values(ejecucion_id=eid, version_fuente_id=vid,
                             metrica=codigo, valor=valor, unidad=unidad, registrado_en=ahora()))
@@ -313,10 +339,14 @@ class PipelineETL:
                     if not conn.execute(select(m.regla.c.id).where(m.regla.c.codigo == codigo_regla)).first():
                         self._id(conn, m.regla, {"codigo": codigo_regla, "nombre": "Perfil de carga",
                             "tipo": "transformacion", "descripcion": descripcion})
+                rechazadas = sum(p["rechazadas_transformacion"] for p in preparados)
                 conn.execute(update(m.ejecucion).where(m.ejecucion.c.id == eid).values(
-                    **monitor.finalizar("exitosa", leidas, cargadas, 0,
-                        f"Integración por DPA/año: {len(comunes)} coincidencias; {omitidas} duplicados omitidos")))
-            return {"ejecucion_id": eid, "filas_extraidas": leidas, "filas_insertadas": cargadas,
+                    **monitor.finalizar("parcial" if rechazadas else "exitosa", leidas, cargadas, rechazadas,
+                        f"Integración por DPA/año: {len(comunes)} coincidencias; {omitidas} duplicados omitidos; "
+                        f"{rechazadas} filas rechazadas por validación")))
+            return {"ejecucion_id": eid, "estado": "parcial" if rechazadas else "exitosa",
+                    "filas_rechazadas": rechazadas,
+                    "filas_extraidas": leidas, "filas_insertadas": cargadas,
                     "duplicados_omitidos": omitidas, "coincidencias_dpa_anio": len(comunes), "versiones": versiones}
         except Exception as exc:
             fin = ahora()
