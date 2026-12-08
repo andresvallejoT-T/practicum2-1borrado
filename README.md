@@ -6,13 +6,20 @@ dos fuentes por código DPA y año según el diagrama entidad-relación.
 Cada instalación tiene su propia base de datos local; clonar el repositorio no
 copia los datos ni las contraseñas de otro compañero. No requiere Docker.
 
+## Avances semanales
+
+Cada avance del plan tiene su propia rama y un resumen para presentar en
+[docs/avances/](docs/avances/). El estado por semana está en
+[PLANIFICACION.md](PLANIFICACION.md). Las reglas de transformación están en
+[docs/reglas_transformacion.md](docs/reglas_transformacion.md).
+
 ## Estructura del proyecto
 
 ```text
 opendata-etl/
 ├── README.md
-├── PLANIFICACION.md         # fases, estado y próximos pasos
-├── docs/                    # catálogo de fuentes, modelo relacional, guías
+├── PLANIFICACION.md         # cronograma oficial y estado por semana
+├── docs/                    # catálogo, reglas, modelo relacional, avances semanales
 ├── data/
 │   ├── raw/                 # archivos descargados (ignorados en git)
 │   └── ejemplos/            # CSV sintéticos para la demo y las pruebas
@@ -23,12 +30,14 @@ opendata-etl/
 │   ├── api/                 # API FastAPI (src.api.api:app)
 │   ├── dashboard/           # tablero Streamlit (src/dashboard/app.py)
 │   ├── PipelineETL.py       # orquesta extract -> transform -> load
+│   ├── cli.py               # punto de entrada: validar | ejecutar | estado
 │   ├── demo.py              # fuentes de ejemplo
 │   └── rutas.py             # rutas del proyecto (raíz, data/raw, .local)
-├── sql/                     # esquema DDL y consultas de verificación
+├── config/                  # configuración de las fuentes para el CLI
+├── sql/                     # esquema DDL (python -m src.load.generar_ddl) y consultas
 ├── scripts/                 # instaladores PowerShell para Windows
 ├── tests/                   # pruebas unitarias y verificación con PostgreSQL
-└── local.py                 # lanzador: iniciar | verificar | pruebas | api | web | sql
+└── local.py                 # lanzador: iniciar | verificar | pruebas | api | web | sql | etl
 ```
 
 Todo se ejecuta **desde la raíz del proyecto** (`local.py` ya lo hace).
@@ -92,6 +101,21 @@ PipelineETL().ejecutar_dos_fuentes_csv(fuentes)
 ```
 
 En el tablero, elige la transformación **INEC** o **SRI** en cada fuente.
+
+## Ejecutar el pipeline (CLI)
+
+Configura las dos fuentes en `config/etl_loja.json` y ejecuta desde la raíz del proyecto:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.cli validar  --config config\etl_loja.json
+.\.venv\Scripts\python.exe -m src.cli ejecutar --config config\etl_loja.json
+.\.venv\Scripts\python.exe -m src.cli estado
+```
+
+Con PostgreSQL local usa `local.py etl ...` en lugar de `-m src.cli ...`. Para
+ejecutarlo todos los días usa `scripts\08_programar_etl.ps1 -Hora 02:00`. Cada
+ejecución queda en las tablas `ejecucion`, `error_ejecucion` y
+`metrica_calidad`, y en `.local/logs/etl.log`.
 
 ## Pruebas
 

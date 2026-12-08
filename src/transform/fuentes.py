@@ -41,12 +41,45 @@ class ErrorTransformacion(ValueError):
         self.valor = str(valor) if valor is not None else None
 
 
+# Reglas de validación cuyas filas rechazadas se registran en la bitácora
+# (tabla error_ejecucion). motivo -> (código, nombre, descripción).
+REGLAS_RECHAZO = {
+    "campo_nulo": ("S00", "Campos obligatorios", "RUC, fecha, provincia y cantón deben tener valor"),
+    "ruc_invalido": ("S01", "RUC de 13 dígitos", "El RUC debe tener exactamente 13 dígitos"),
+    "fecha_invalida": ("S02", "Fecha legible", "La fecha debe tener formato AAAA-MM-DD [hh:mm:ss] o DD/MM/AAAA"),
+    "fecha_anomala": ("S03", "Fecha plausible", "El año debe estar entre 1900 y el año actual"),
+    "canton_sin_dpa": ("S06", "Cantón con código DPA", "Provincia y cantón deben existir en el catálogo del INEC"),
+}
+
+# Para no llenar la bitácora: se guarda el detalle de las primeras filas de
+# cada motivo; el total siempre queda en las métricas.
+MAX_DETALLES_POR_MOTIVO = 100
+
+
+@dataclass(frozen=True)
+class DetalleRechazo:
+    motivo: str
+    fila: int | None
+    columna: str | None
+    valor: str | None
+
+
 @dataclass
 class ResultadoTransformacion:
     filas: list[dict[str, str]]
     filas_entrada: int
     rechazos: Counter = field(default_factory=Counter)
     filtradas: Counter = field(default_factory=Counter)
+    detalles: list[DetalleRechazo] = field(default_factory=list)
+
+    def rechazar(self, motivo: str, fila: int | None = None, columna: str | None = None,
+                 valor: Any = None) -> None:
+        if motivo not in REGLAS_RECHAZO:
+            raise ValueError(f"Motivo de rechazo sin regla: {motivo}")
+        self.rechazos[motivo] += 1
+        if self.rechazos[motivo] <= MAX_DETALLES_POR_MOTIVO:
+            texto = None if valor is None else str(valor)[:500]
+            self.detalles.append(DetalleRechazo(motivo, fila, columna, texto))
 
     @property
     def filas_rechazadas(self) -> int:
@@ -95,15 +128,20 @@ def entero_anio(valor: Any, fila: int, columna: str) -> int:
     return int(texto)
 
 
-def numero(valor: Any, fila: int, columna: str, no_negativo: bool = True) -> Decimal:
+def numero(valor: Any, fila: int, columna: str, minimo: Decimal | int | None = None,
+           maximo: Decimal | int | None = None) -> Decimal:
+    if valor is None or not str(valor).strip():
+        raise ErrorTransformacion("Valor nulo", fila, columna)
     try:
         resultado = Decimal(str(valor).strip().replace(",", "."))
     except (InvalidOperation, AttributeError):
         raise ErrorTransformacion("Valor numérico inválido", fila, columna, valor) from None
     if not resultado.is_finite():
         raise ErrorTransformacion("Valor numérico no finito", fila, columna, valor)
-    if no_negativo and resultado < 0:
-        raise ErrorTransformacion("Valor negativo no permitido", fila, columna, valor)
+    if minimo is not None and resultado < minimo:
+        raise ErrorTransformacion(f"Valor fuera de rango: menor que {minimo}", fila, columna, valor)
+    if maximo is not None and resultado > maximo:
+        raise ErrorTransformacion(f"Valor fuera de rango: mayor que {maximo}", fila, columna, valor)
     return resultado
 
 
@@ -145,13 +183,18 @@ class TransformadorINEC:
     """
 
     def __init__(self, sexo: str = "Total", categoria: str = "Total",
-                 indicador: str | None = None, area: str | None = None) -> None:
+                 indicador: str | None = None, area: str | None = None,
+                 valor_min: float | None = 0, valor_max: float | None = None) -> None:
         if normalizar(sexo) not in SEXOS:
             raise ErrorTransformacion(f"Sexo no reconocido: {sexo!r} (usa Total, Hombre o Mujer)")
         self.sexo = SEXOS[normalizar(sexo)]
         self.categoria = categoria
         self.indicador = indicador
         self.area = area
+        self.valor_min = None if valor_min is None else Decimal(str(valor_min))
+        self.valor_max = None if valor_max is None else Decimal(str(valor_max))
+        if self.valor_min is not None and self.valor_max is not None and self.valor_min > self.valor_max:
+            raise ErrorTransformacion("Rango de valores inválido: valor_min > valor_max")
 
     def transformar(self, filas: list[Fila]) -> ResultadoTransformacion:
         if not filas:
@@ -198,7 +241,7 @@ class TransformadorINEC:
                 territorio = self._nombre(fila.get(col_canton), numero_fila, col_canton)
             else:
                 codigo, territorio = cod_prov, provincia
-            valor = numero(valor_crudo, numero_fila, columna_valor)
+            valor = numero(valor_crudo, numero_fila, columna_valor, self.valor_min, self.valor_max)
             llave = (codigo, anio)
             if llave in vistos:
                 raise ErrorTransformacion(f"Valor repetido para DPA {codigo} y año {anio}",
@@ -346,14 +389,19 @@ class TransformadorSRI:
         col = {clave: buscar_columna(columnas, nombre) for clave, nombre in self.COLUMNAS.items()}
         col_fecha = buscar_columna(columnas, self.columna_fecha)
 
-        salida: list[dict[str, str]] = []
-        rechazos: Counter = Counter()
-        filtradas: Counter = Counter()
+        resultado = ResultadoTransformacion([], len(filas))
+        salida, filtradas = resultado.filas, resultado.filtradas
         hoy = date.today().year
-        for fila in filas:
-            ruc = str(fila.get(col["ruc"]) or "").strip()
+        obligatorias = [col["ruc"], col_fecha, col["provincia"], col["canton"]]
+        # La fila 1 del CSV es el encabezado: la primera fila de datos es la 2.
+        for numero_fila, fila in enumerate(filas, start=2):
+            nula = next((c for c in obligatorias if not str(fila.get(c) or "").strip()), None)
+            if nula:
+                resultado.rechazar("campo_nulo", numero_fila, nula)
+                continue
+            ruc = str(fila.get(col["ruc"])).strip()
             if not re.fullmatch(r"[0-9]{13}", ruc):
-                rechazos["ruc_invalido"] += 1
+                resultado.rechazar("ruc_invalido", numero_fila, col["ruc"], ruc)
                 continue
             if self.estados and normalizar(fila.get(col["estado"])) not in self.estados:
                 filtradas["estado_excluido"] += 1
@@ -363,21 +411,23 @@ class TransformadorSRI:
                 continue
             anio = self.anio_de_fecha(fila.get(col_fecha))
             if anio is None:
-                rechazos["fecha_invalida"] += 1
+                resultado.rechazar("fecha_invalida", numero_fila, col_fecha, fila.get(col_fecha))
                 continue
             if not ANIO_MIN <= anio <= hoy:
-                rechazos["fecha_anomala"] += 1  # p. ej. 1548 o fechas futuras
+                resultado.rechazar("fecha_anomala", numero_fila, col_fecha, fila.get(col_fecha))
                 continue
             if not self.anio_min <= anio <= self.anio_max:
                 filtradas["anio_fuera_de_rango"] += 1
                 continue
             territorio = self.catalogo.buscar(fila.get(col["provincia"]), fila.get(col["canton"]))
             if territorio is None:
-                rechazos["canton_sin_dpa"] += 1
+                resultado.rechazar("canton_sin_dpa", numero_fila, col["canton"],
+                                   f'{fila.get(col["provincia"])} / {fila.get(col["canton"])}')
                 continue
             salida.append({"codigo_dpa": territorio.codigo_dpa, "territorio": territorio.nombre,
                            "provincia": territorio.provincia, "anio": str(anio), "ruc": ruc})
         if not salida:
             raise ErrorTransformacion("Ninguna fila del SRI pasó la transformación: "
-                                      + ", ".join(f"{k}={v}" for k, v in (rechazos + filtradas).items()))
-        return ResultadoTransformacion(salida, len(filas), rechazos, filtradas)
+                                      + ", ".join(f"{k}={v}" for k, v in
+                                                  (resultado.rechazos + filtradas).items()))
+        return resultado

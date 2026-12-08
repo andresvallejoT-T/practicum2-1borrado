@@ -1,4 +1,4 @@
-"""PostgreSQL local: python local.py iniciar|detener|verificar|api|web|sql."""
+"""PostgreSQL local: python local.py iniciar|detener|verificar|api|web|sql|etl ..."""
 import json
 import os
 from pathlib import Path
@@ -84,8 +84,10 @@ if __name__ == "__main__":
     action = sys.argv[1] if len(sys.argv) > 1 else "iniciar"
     if action == "detener":
         run(BIN / "pg_ctl.exe", "-D", DATA, "-m", "fast", "-w", "stop")
-    elif action in {"iniciar", "verificar", "pruebas", "api", "web", "sql"}:
+    elif action in {"iniciar", "verificar", "pruebas", "api", "web", "sql", "etl"}:
         config = iniciar()
+        if action == "etl":  # p. ej.: python local.py etl ejecutar --config config/etl_loja.json
+            sys.exit(subprocess.run([sys.executable, "-m", "src.cli", *sys.argv[2:]]).returncode)
         if action == "verificar":
             run(sys.executable, "-m", "tests.verificar_postgres")
         elif action == "pruebas":
@@ -103,4 +105,4 @@ if __name__ == "__main__":
                 "-h", "127.0.0.1", "-p", config["port"], "-U", "opendata", "-d", "opendata",
                 "-f", ROOT / "sql" / "02_consultas_verificacion.sql")
     else:
-        raise SystemExit("Acciones: iniciar, detener, verificar, pruebas, api, web, sql")
+        raise SystemExit("Acciones: iniciar, detener, verificar, pruebas, api, web, sql, etl")

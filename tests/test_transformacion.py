@@ -3,6 +3,7 @@
 Las pruebas con datos sintéticos siempre se ejecutan. Las de archivos reales
 solo si están en data/raw/.
 """
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 import tempfile
@@ -14,8 +15,9 @@ from src.extract.Extractor import Extractor
 from src.load import modelo as m
 from src.PipelineETL import ErrorValidacion, PipelineETL
 from src.rutas import DATA_RAW
-from src.transform.fuentes import (CatalogoDPA, ErrorTransformacion, Territorio,
-                                   TransformadorINEC, TransformadorSRI, clave_nombre)
+from src.transform.fuentes import (MAX_DETALLES_POR_MOTIVO, CatalogoDPA, DetalleRechazo,
+                                   ErrorTransformacion, Territorio, TransformadorINEC,
+                                   TransformadorSRI, clave_nombre)
 
 # ------------------------------------------------------------ datos de prueba
 COLS_ANCHAS = ["Código Provincia", "Provincia", "Código Cantón", "Cantón", "Etapa de vida",
@@ -96,8 +98,16 @@ class PruebasINEC(unittest.TestCase):
             TransformadorINEC().transformar(datos)
         datos = inec_ancha()
         datos[1]["Proyecciones - 2023 - Total"] = "-5"
-        with self.assertRaisesRegex(ErrorTransformacion, "negativo"):
+        with self.assertRaisesRegex(ErrorTransformacion, "fuera de rango"):
             TransformadorINEC().transformar(datos)
+        datos[1]["Proyecciones - 2023 - Total"] = None
+        with self.assertRaisesRegex(ErrorTransformacion, "nulo"):
+            TransformadorINEC().transformar(datos)
+        datos[1]["Proyecciones - 2023 - Total"] = "300"
+        with self.assertRaisesRegex(ErrorTransformacion, "mayor que 280"):
+            TransformadorINEC(valor_max=280).transformar(datos)
+        with self.assertRaisesRegex(ErrorTransformacion, "Rango"):
+            TransformadorINEC(valor_min=10, valor_max=1)
         datos = inec_ancha()
         datos[1]["Código Cantón"] = "11A1"
         with self.assertRaisesRegex(ErrorTransformacion, "DPA"):
@@ -180,6 +190,22 @@ class PruebasSRI(unittest.TestCase):
                                             "fecha_anomala": 1, "canton_sin_dpa": 1})
         self.assertEqual(dict(r.filtradas), {"anio_fuera_de_rango": 1, "estado_excluido": 1})
         self.assertEqual(r.filas_entrada, len(filas))
+        # Detalle para la bitácora: fila del archivo (la 2 es la primera de datos), columna y valor.
+        self.assertIn(DetalleRechazo("ruc_invalido", 3, "NUMERO_RUC", "110430173200"), r.detalles)
+        self.assertIn(DetalleRechazo("fecha_anomala", 6, "FECHA_INICIO_ACTIVIDADES", "1548-01-01 00:00:00"),
+                      r.detalles)
+
+    def test_campos_nulos(self):
+        r = TransformadorSRI(catalogo(), anio_max=2026).transformar(
+            [sri(), sri(ruc=""), sri(canton=None), sri(fecha="  ")])
+        self.assertEqual(r.rechazos["campo_nulo"], 3)
+        self.assertEqual([d.columna for d in r.detalles],
+                         ["NUMERO_RUC", "DESCRIPCION_CANTON_EST", "FECHA_INICIO_ACTIVIDADES"])
+
+    def test_tope_de_detalles(self):
+        r = TransformadorSRI(catalogo(), anio_max=2026).transformar([sri()] + [sri(ruc="1")] * 150)
+        self.assertEqual(r.rechazos["ruc_invalido"], 150)
+        self.assertEqual(len(r.detalles), MAX_DETALLES_POR_MOTIVO)
 
     def test_formatos_de_fecha(self):
         self.assertEqual(TransformadorSRI.anio_de_fecha("2018-12-27"), 2018)
@@ -201,7 +227,9 @@ class PruebasSRI(unittest.TestCase):
 
 
 # --------------------------------------------------------- pipeline completo
+@lru_cache(maxsize=1)
 def inec_xlsx() -> bytes:
+    """Se genera una vez: openpyxl guarda la hora en el archivo y cambiaría el hash."""
     libro = Workbook()
     hoja = libro.active
     hoja.title = "3.3"
