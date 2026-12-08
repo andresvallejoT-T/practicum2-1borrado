@@ -6,13 +6,20 @@ dos fuentes por código DPA y año según el diagrama entidad-relación.
 Cada instalación tiene su propia base de datos local; clonar el repositorio no
 copia los datos ni las contraseñas de otro compañero. No requiere Docker.
 
+## Avances semanales
+
+Cada avance del plan tiene su propia rama y un resumen para presentar en
+[docs/avances/](docs/avances/). El estado por semana está en
+[PLANIFICACION.md](PLANIFICACION.md). Las reglas de transformación están en
+[docs/reglas_transformacion.md](docs/reglas_transformacion.md).
+
 ## Estructura del proyecto
 
 ```text
 opendata-etl/
 ├── README.md
-├── PLANIFICACION.md         # fases, estado y próximos pasos
-├── docs/                    # catálogo de fuentes, modelo relacional, guías
+├── PLANIFICACION.md         # cronograma oficial y estado por semana
+├── docs/                    # catálogo, reglas, modelo relacional, avances semanales
 ├── data/
 │   ├── raw/                 # archivos descargados (ignorados en git)
 │   └── ejemplos/            # CSV sintéticos para la demo y las pruebas
@@ -25,7 +32,7 @@ opendata-etl/
 │   ├── PipelineETL.py       # orquesta extract -> transform -> load
 │   ├── demo.py              # fuentes de ejemplo
 │   └── rutas.py             # rutas del proyecto (raíz, data/raw, .local)
-├── sql/                     # esquema DDL y consultas de verificación
+├── sql/                     # esquema DDL (python -m src.load.generar_ddl) y consultas
 ├── scripts/                 # instaladores PowerShell para Windows
 ├── tests/                   # pruebas unitarias y verificación con PostgreSQL
 └── local.py                 # lanzador: iniciar | verificar | pruebas | api | web | sql

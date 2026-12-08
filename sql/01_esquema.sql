@@ -1,4 +1,4 @@
--- Esquema relacional generado desde modelo.py. No borra tablas existentes.
+-- Esquema relacional generado desde src/load/modelo.py. No borra tablas existentes.
 
 CREATE TABLE IF NOT EXISTS ejecucion (
 	id BIGSERIAL NOT NULL, 
@@ -13,9 +13,7 @@ CREATE TABLE IF NOT EXISTS ejecucion (
 	PRIMARY KEY (id), 
 	CONSTRAINT ck_ejecucion_estado CHECK (estado IN ('en_curso','exitosa','fallida','parcial')), 
 	CONSTRAINT ck_ejecucion_contadores CHECK (filas_leidas >= 0 AND filas_cargadas >= 0 AND filas_rechazadas >= 0 AND duracion_segundos >= 0)
-)
-
-;
+);
 
 CREATE TABLE IF NOT EXISTS fuente (
 	id BIGSERIAL NOT NULL, 
@@ -31,9 +29,7 @@ CREATE TABLE IF NOT EXISTS fuente (
 	PRIMARY KEY (id), 
 	CONSTRAINT ck_fuente_estructura CHECK (estructura IN ('agregada','registro')), 
 	UNIQUE (nombre)
-)
-
-;
+);
 
 CREATE TABLE IF NOT EXISTS regla (
 	id BIGSERIAL NOT NULL, 
@@ -45,9 +41,7 @@ CREATE TABLE IF NOT EXISTS regla (
 	PRIMARY KEY (id), 
 	CONSTRAINT ck_regla_tipo CHECK (tipo IN ('transformacion','validacion')), 
 	UNIQUE (codigo)
-)
-
-;
+);
 
 CREATE TABLE IF NOT EXISTS territorio (
 	id BIGSERIAL NOT NULL, 
@@ -61,9 +55,7 @@ CREATE TABLE IF NOT EXISTS territorio (
 	CONSTRAINT ck_territorio_no_ciclo CHECK (territorio_padre_id IS NULL OR territorio_padre_id <> id), 
 	UNIQUE (codigo_dpa), 
 	FOREIGN KEY(territorio_padre_id) REFERENCES territorio (id)
-)
-
-;
+);
 
 CREATE TABLE IF NOT EXISTS indicador (
 	id BIGSERIAL NOT NULL, 
@@ -75,9 +67,7 @@ CREATE TABLE IF NOT EXISTS indicador (
 	PRIMARY KEY (id), 
 	UNIQUE (codigo), 
 	FOREIGN KEY(fuente_id) REFERENCES fuente (id)
-)
-
-;
+);
 
 CREATE TABLE IF NOT EXISTS version_fuente (
 	id BIGSERIAL NOT NULL, 
@@ -93,9 +83,7 @@ CREATE TABLE IF NOT EXISTS version_fuente (
 	CONSTRAINT ck_version_tamanos CHECK (tamano_bytes >= 0 AND filas_originales >= 0), 
 	FOREIGN KEY(fuente_id) REFERENCES fuente (id), 
 	UNIQUE (hash_sha256)
-)
-
-;
+);
 
 CREATE TABLE IF NOT EXISTS ejecucion_version (
 	ejecucion_id BIGINT NOT NULL, 
@@ -106,9 +94,7 @@ CREATE TABLE IF NOT EXISTS ejecucion_version (
 	CONSTRAINT ck_ev_contadores CHECK (filas_leidas >= 0 AND filas_cargadas >= 0), 
 	FOREIGN KEY(ejecucion_id) REFERENCES ejecucion (id), 
 	FOREIGN KEY(version_fuente_id) REFERENCES version_fuente (id)
-)
-
-;
+);
 
 CREATE TABLE IF NOT EXISTS error_ejecucion (
 	id BIGSERIAL NOT NULL, 
@@ -125,9 +111,7 @@ CREATE TABLE IF NOT EXISTS error_ejecucion (
 	FOREIGN KEY(ejecucion_id) REFERENCES ejecucion (id), 
 	FOREIGN KEY(version_fuente_id) REFERENCES version_fuente (id), 
 	FOREIGN KEY(regla_id) REFERENCES regla (id)
-)
-
-;
+);
 
 CREATE TABLE IF NOT EXISTS metrica_calidad (
 	id BIGSERIAL NOT NULL, 
@@ -141,9 +125,7 @@ CREATE TABLE IF NOT EXISTS metrica_calidad (
 	CONSTRAINT uq_metrica_ejecucion_version UNIQUE (ejecucion_id, version_fuente_id, metrica), 
 	FOREIGN KEY(ejecucion_id) REFERENCES ejecucion (id), 
 	FOREIGN KEY(version_fuente_id) REFERENCES version_fuente (id)
-)
-
-;
+);
 
 CREATE TABLE IF NOT EXISTS observacion (
 	id BIGSERIAL NOT NULL, 
@@ -161,6 +143,4 @@ CREATE TABLE IF NOT EXISTS observacion (
 	FOREIGN KEY(territorio_id) REFERENCES territorio (id), 
 	FOREIGN KEY(version_fuente_id) REFERENCES version_fuente (id), 
 	FOREIGN KEY(ejecucion_id) REFERENCES ejecucion (id)
-)
-
-;
+);
