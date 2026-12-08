@@ -3,6 +3,7 @@
 Las pruebas con datos sintéticos siempre se ejecutan. Las de archivos reales
 solo si están en data/raw/.
 """
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 import tempfile
@@ -201,7 +202,9 @@ class PruebasSRI(unittest.TestCase):
 
 
 # --------------------------------------------------------- pipeline completo
+@lru_cache(maxsize=1)
 def inec_xlsx() -> bytes:
+    """Se genera una vez: openpyxl guarda la hora en el archivo y cambiaría el hash."""
     libro = Workbook()
     hoja = libro.active
     hoja.title = "3.3"
