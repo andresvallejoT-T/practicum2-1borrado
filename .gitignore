@@ -4,3 +4,6 @@ opendata_etl.db
 .local/
 .env
 *.lnk
+# Datos descargados: pesados, cada quien los coloca en data/raw/
+data/raw/*
+!data/raw/.gitkeep

@@ -1,9 +1,16 @@
 import json
+import sys
+from pathlib import Path
+
+# Streamlit ejecuta este archivo directamente: se agrega la raíz del proyecto al path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 import pandas as pd
 import streamlit as st
 from sqlalchemy.exc import SQLAlchemyError
-from GestorPersistencia import GestorPersistencia
-from PipelineETL import PipelineETL
+from src.load.GestorPersistencia import GestorPersistencia
+from src.PipelineETL import PipelineETL
+from src.extract.Extractor import Extractor
 
 
 @st.cache_resource
@@ -158,8 +165,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-import modelo as m
-from pathlib import Path
+from src.load import modelo as m
+from src.rutas import EJEMPLOS
 
 try:
     persistencia = _obtener_persistencia_relacional_v2()
@@ -178,14 +185,16 @@ carga, catalogos, datos, cruce, monitoreo, api_tab = st.tabs(
     ["⬆️ Integrar fuentes", "📚 Catálogo", "🗂️ Datos", "📊 Cruce territorial", "🛰️ Monitoreo", "🔌 API"])
 with carga:
     st.subheader("Integrar dos indicadores por territorio y año")
-    st.info("CSV agregado: codigo_dpa, territorio, provincia, anio, valor. "
+    st.info("Para los archivos reales usa la transformación INEC (estructura agregada, hoja 3.x) "
+            "y SRI (estructura registro). Transformación genérica: "
+            "CSV agregado: codigo_dpa, territorio, provincia, anio, valor. "
             "CSV de registros: reemplaza valor por ruc (se cuentan RUC distintos por DPA/año). "
             "Para parroquias incluye canton; para provincias no se exige provincia. "
             "Mantén DPA y RUC como texto, con sus ceros iniciales.")
     st.caption("Los nombres territoriales provienen de tus archivos; no se valida contra un catálogo oficial externo.")
     with st.expander("Descargar ejemplos sintéticos para probar"):
         for name in ("poblacion_demo.csv", "ruc_demo.csv"):
-            path = Path(__file__).parent / "ejemplos" / name
+            path = EJEMPLOS / name
             st.download_button(name, path.read_bytes(), file_name=name, mime="text/csv")
         st.write("Metadatos sugeridos: Demo INEC / demo_poblacion / personas; "
                  "Demo SRI / demo_ruc / contribuyentes. Fecha: 2026-11-26. Son datos ficticios.")
@@ -208,7 +217,36 @@ with carga:
             indicador_nombre = st.text_input("Nombre del indicador", key=f"indicador_nombre_{idx}")
             unidad = st.text_input("Unidad", key=f"unidad_{idx}",
                 help="En estructura registro, el valor es el número de RUC distintos, no establecimientos.")
-            archivo = st.file_uploader("Archivo CSV", type=["csv"], key=f"archivo_fuente_{idx}")
+            archivo = st.file_uploader("Archivo CSV o Excel", type=["csv", "txt", "xlsx", "xlsm"],
+                                       key=f"archivo_fuente_{idx}")
+            hoja = None
+            if archivo is not None and archivo.name.lower().endswith((".xlsx", ".xlsm")):
+                try:
+                    hojas = Extractor().listar_hojas(archivo.getvalue())
+                    hoja = st.selectbox("Hoja de Excel", hojas, key=f"hoja_{idx}")
+                except Exception as exc:  # archivo dañado o no es Excel
+                    errores.append(f"Fuente {idx + 1}: no se pudo abrir el Excel ({exc})")
+            perfil = st.selectbox("Transformación", ["generico", "inec", "sri"], key=f"perfil_{idx}",
+                format_func={"generico": "Genérica (columnas ya en formato DPA/año)",
+                             "inec": "INEC – tabulado de población",
+                             "sri": "SRI – catastro RUC (necesita la otra fuente INEC)"}.get)
+            transformacion = {"perfil": perfil}
+            if perfil == "inec":
+                transformacion["sexo"] = st.selectbox("Sexo (hojas por edad/etapa)", ["Total", "Hombre", "Mujer"],
+                                                      key=f"sexo_{idx}")
+                indicador = st.text_input("Indicador (solo hojas con columna Año, p. ej. 3.7)", key=f"ind_inec_{idx}",
+                                          help="Ejemplo: Razón de Dependencia Total")
+                area = st.selectbox("Área (solo hojas con área)", ["", "Urbano", "Rural"], key=f"area_{idx}")
+                if indicador.strip():
+                    transformacion["indicador"] = indicador.strip()
+                if area:
+                    transformacion["area"] = area
+            elif perfil == "sri":
+                transformacion["anio_min"] = int(st.number_input("Desde el año", 1900, 2100, 2010, key=f"anio_min_{idx}"))
+                estados = st.multiselect("Estados del contribuyente (vacío = todos)",
+                                         ["ACTIVO", "PASIVO", "SUSPENDIDO"], key=f"estados_{idx}")
+                if estados:
+                    transformacion["estados"] = estados
             renombres = st.text_area("Renombrar columnas (JSON)", value="{}", key=f"renombres_{idx}",
                 help='Ejemplo: {"dpa_canton": "codigo_dpa", "poblacion": "valor", "nombre_canton": "territorio"}')
             try:
@@ -222,8 +260,9 @@ with carga:
                 fecha_actualizacion=fecha.isoformat(), estructura=estructura,
                 indicador_codigo=codigo, indicador_nombre=indicador_nombre, unidad=unidad)
             if archivo is not None:
-                fuentes.append(dict(nombre=nombre, archivo=archivo.name, contenido=archivo.getvalue(),
-                                    metadatos=meta, reglas={"renombrar_columnas": mapa}))
+                fuentes.append(dict(nombre=nombre, archivo=archivo.name, contenido=archivo.getvalue(), hoja=hoja,
+                                    metadatos=meta, reglas={"renombrar_columnas": mapa},
+                                    transformacion=transformacion))
     for error in errores:
         st.error(error)
     if st.button("Validar compatibilidad", disabled=len(fuentes) != 2 or bool(errores)):

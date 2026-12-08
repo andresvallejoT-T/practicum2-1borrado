@@ -1,8 +1,8 @@
 """Archivos ficticios: no representan cifras ni RUC reales."""
-from pathlib import Path
+from src.rutas import EJEMPLOS
 
 def fuentes_demo():
-    root = Path(__file__).resolve().parent / "ejemplos"
+    root = EJEMPLOS
     fuentes = []
     for archivo, nombre, codigo, titulo, unidad, estructura in [
         ("poblacion_demo.csv", "Demo INEC", "demo_poblacion", "Poblacion ficticia", "personas", "agregada"),

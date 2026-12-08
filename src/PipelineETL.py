@@ -1,4 +1,4 @@
-"""ETL relacional: dos CSV, unión por DPA/año y carga atómica."""
+"""ETL relacional: dos fuentes (CSV o Excel), unión por DPA/año y carga atómica."""
 import hashlib
 import json
 import re
@@ -7,11 +7,14 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from sqlalchemy import select, insert, update, text
-from Extractor import Extractor
-from Transformador import Transformador
-from GestorPersistencia import GestorPersistencia, ahora
-from MonitorEjecucion import MonitorEjecucion
-import modelo as m
+from src.extract.Extractor import Extractor
+from src.transform.Transformador import Transformador
+from src.transform.fuentes import (CatalogoDPA, ErrorTransformacion, TransformadorINEC,
+                                  TransformadorSRI)
+from src.load.GestorPersistencia import GestorPersistencia, ahora
+from src.load.MonitorEjecucion import MonitorEjecucion
+from src.load import modelo as m
+from src.rutas import LOCAL
 
 
 class ErrorValidacion(ValueError):
@@ -28,8 +31,61 @@ class PipelineETL:
         self.extractor = Extractor()
         self.reglas = reglas_transformacion or {}
 
-    def preparar(self, fuente):
+    PERFILES = {"inec", "sri"}
+
+    @staticmethod
+    def _perfil(fuente):
+        perfil = (fuente.get("transformacion") or {}).get("perfil")
+        if perfil not in (None, "", "generico", *PipelineETL.PERFILES):
+            raise ErrorValidacion(f"Perfil de transformación desconocido: {perfil}")
+        return None if perfil in (None, "", "generico") else perfil
+
+    def _extraer(self, fuente):
+        if "_raw" not in fuente:
+            archivo = Path(fuente.get("archivo", "datos.csv")).name
+            fuente["_raw"] = self.extractor.leer_contenido(
+                fuente["contenido"], archivo, hoja=fuente.get("hoja"),
+                fila_encabezado=fuente.get("fila_encabezado"))
+        return fuente["_raw"]
+
+    def _preparar_todas(self, fuentes):
+        """Extrae todo primero: el SRI necesita el catálogo DPA de la fuente INEC."""
+        fuentes = [dict(f) for f in fuentes]
+        catalogo = None
+        if any(self._perfil(f) == "sri" for f in fuentes):
+            inec = [f for f in fuentes if self._perfil(f) == "inec"]
+            if len(inec) != 1:
+                raise ErrorValidacion("El perfil SRI necesita una fuente con perfil INEC (hoja cantonal) "
+                                      "para asignar códigos DPA")
+            try:
+                catalogo = CatalogoDPA.desde_inec(self._extraer(inec[0]))
+            except ErrorTransformacion as exc:
+                raise ErrorValidacion(f"Catálogo DPA: {exc}. Usa una hoja cantonal del INEC (3.x)") from exc
+        return [self.preparar(f, catalogo) for f in fuentes]
+
+    def _transformar(self, fuente, raw, catalogo):
+        """Aplica el perfil de la fuente; devuelve (filas, rechazadas, filtradas)."""
+        opciones = dict(fuente.get("transformacion") or {})
+        perfil = self._perfil(fuente)
+        opciones.pop("perfil", None)
+        if perfil is None:
+            return raw, 0, 0
+        try:
+            if perfil == "inec":
+                resultado = TransformadorINEC(**opciones).transformar(raw)
+            else:
+                if catalogo is None:
+                    raise ErrorTransformacion("Falta el catálogo DPA del INEC")
+                resultado = TransformadorSRI(catalogo, **opciones).transformar(raw)
+        except TypeError as exc:
+            raise ErrorValidacion(f"Opciones de transformación inválidas: {exc}") from exc
+        except ErrorTransformacion as exc:
+            raise ErrorValidacion(str(exc), exc.fila, exc.columna, exc.valor) from exc
+        return resultado.filas, resultado.filas_rechazadas, resultado.filas_filtradas
+
+    def preparar(self, fuente, catalogo=None):
         self._filas_actuales = 0
+        fuente = dict(fuente)  # no modificar el diccionario del llamador
         meta = dict(fuente.get("metadatos", {}))
         meta.setdefault("nombre", fuente.get("nombre", ""))
         for campo in ("nombre", "publicador", "url_descarga", "licencia", "fecha_actualizacion",
@@ -46,11 +102,17 @@ class PipelineETL:
             raise ErrorValidacion("Fecha de actualización: usa AAAA-MM-DD") from exc
         archivo = Path(fuente.get("archivo", "datos.csv")).name
         contenido = fuente["contenido"]
-        raw = self.extractor.leer_csv_contenido(contenido, archivo)
+        formato = self.extractor.formato(archivo)
+        raw = self._extraer(fuente)
         self._filas_actuales = len(raw)
         if not raw:
-            raise ErrorValidacion("El CSV no contiene filas")
-        transformador = Transformador(raw)
+            raise ErrorValidacion("El archivo no contiene filas")
+        if self._perfil(fuente) == "inec" and meta["estructura"] != "agregada":
+            raise ErrorValidacion("El perfil INEC produce estructura agregada")
+        if self._perfil(fuente) == "sri" and meta["estructura"] != "registro":
+            raise ErrorValidacion("El perfil SRI produce estructura registro")
+        filas, rechazadas_transformacion, filtradas_transformacion = self._transformar(fuente, raw, catalogo)
+        transformador = Transformador(filas)
         rows = transformador.normalizar_columnas()
         reglas = dict(self.reglas)
         reglas.update(fuente.get("reglas", {}))
@@ -117,15 +179,18 @@ class PipelineETL:
                 observaciones[llave] = valor
         if meta["estructura"] == "registro":
             observaciones = {k: Decimal(len(v)) for k, v in rucs.items()}
-        return {"meta": meta, "archivo": archivo, "contenido": contenido,
+        return {"meta": meta, "archivo": archivo, "formato": formato, "contenido": contenido,
                 "hash": hashlib.sha256(contenido).hexdigest(), "filas": len(raw),
                 "observaciones": observaciones, "territorios": territorios,
-                "duplicados": duplicados, "reglas": reglas}
+                "duplicados": duplicados, "reglas": reglas,
+                "rechazadas_transformacion": rechazadas_transformacion,
+                "filtradas_transformacion": filtradas_transformacion,
+                "transformacion": fuente.get("transformacion") or {}}
 
     def previsualizar(self, fuentes):
         if len(fuentes) != 2:
             raise ErrorValidacion("Selecciona exactamente dos fuentes")
-        preparados = [self.preparar(f) for f in fuentes]
+        preparados = self._preparar_todas(fuentes)
         self._validar_par(preparados)
         claves = [set(p["observaciones"]) for p in preparados]
         return {"coincidencias_dpa_anio": len(claves[0] & claves[1]),
@@ -155,15 +220,12 @@ class PipelineETL:
         try:
             if len(fuentes) != 2:
                 raise ErrorValidacion("Selecciona exactamente dos fuentes")
-            preparados = []
-            for fuente in fuentes:
-                try:
-                    p = self.preparar(fuente)
-                except Exception:
-                    leidas += self._filas_actuales
-                    raise
-                leidas += p["filas"]
-                preparados.append(p)
+            try:
+                preparados = self._preparar_todas(fuentes)
+            except Exception:
+                leidas += self._filas_actuales
+                raise
+            leidas = sum(p["filas"] for p in preparados)
             self._validar_par(preparados)
             comunes = set(preparados[0]["observaciones"]) & set(preparados[1]["observaciones"])
             cargadas, omitidas, versiones = 0, 0, []
@@ -180,7 +242,7 @@ class PipelineETL:
                         fid = src["id"]
                     else:
                         fid = self._id(conn, m.fuente, {"nombre": meta["nombre"], "publicador": meta["publicador"],
-                            "url_descarga": meta["url_descarga"], "licencia": meta["licencia"], "formato": "CSV",
+                            "url_descarga": meta["url_descarga"], "licencia": meta["licencia"], "formato": p["formato"],
                             "estructura": meta["estructura"], "descripcion": meta.get("descripcion", ""), "creado_en": ahora()})
                     ind = conn.execute(select(m.indicador).where(m.indicador.c.codigo == meta["indicador_codigo"])).mappings().first()
                     if ind and (ind["fuente_id"] != fid or ind["unidad"] != meta["unidad"]):
@@ -194,9 +256,9 @@ class PipelineETL:
                     if version:
                         vid = version["id"]
                     else:
-                        archive = Path(__file__).resolve().parent / ".local" / "archivos"
+                        archive = LOCAL / "archivos"
                         archive.mkdir(parents=True, exist_ok=True)
-                        path = archive / (p["hash"] + ".csv")
+                        path = archive / (p["hash"] + Path(p["archivo"]).suffix.lower())
                         if not path.exists():
                             path.write_bytes(p["contenido"])
                         vid = self._id(conn, m.version_fuente, {
@@ -233,13 +295,18 @@ class PipelineETL:
                     omitidas += duplicados
                     conn.execute(insert(m.ejecucion_version).values(ejecucion_id=eid, version_fuente_id=vid,
                         filas_leidas=p["filas"], filas_cargadas=n))
-                    metricas = {"completitud": (100, "porcentaje"), "duplicados": (duplicados, "filas"),
+                    rechazadas = p["rechazadas_transformacion"]
+                    completitud = round(Decimal(100) * (p["filas"] - rechazadas) / p["filas"], 2)
+                    metricas = {"completitud": (completitud, "porcentaje"), "duplicados": (duplicados, "filas"),
+                        "rechazadas_transformacion": (rechazadas, "filas"),
+                        "filtradas_transformacion": (p["filtradas_transformacion"], "filas"),
                         "territorios_sin_cruce": (len(set(p["observaciones"]) - comunes), "territorios_anio"),
                         "observaciones_cargadas": (n, "observaciones")}
                     for codigo, (valor, unidad) in metricas.items():
                         conn.execute(insert(m.metrica_calidad).values(ejecucion_id=eid, version_fuente_id=vid,
                             metrica=codigo, valor=valor, unidad=unidad, registrado_en=ahora()))
                     descripcion = json.dumps({"reglas": p["reglas"], "estructura": meta["estructura"],
+                        "transformacion": p["transformacion"],
                         "validacion": "DPA 2/4/6, jerarquia, anio 1900-2100, valor finito o RUC 13 digitos; carga atomica"},
                         sort_keys=True, ensure_ascii=False)
                     codigo_regla = "perfil_" + hashlib.sha256(descripcion.encode()).hexdigest()

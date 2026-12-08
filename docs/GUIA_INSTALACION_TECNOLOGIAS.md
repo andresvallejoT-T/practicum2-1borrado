@@ -256,7 +256,7 @@ Para volver a SQLite, cierra la terminal o elimina la variable.
 **Interfaz web (Streamlit):**
 
 ```bash
-streamlit run app.py
+streamlit run src/dashboard/app.py
 ```
 
 Abre en: http://localhost:8501
@@ -264,7 +264,7 @@ Abre en: http://localhost:8501
 **API REST (FastAPI), en otra terminal con el entorno activado:**
 
 ```bash
-uvicorn api:app --reload
+uvicorn src.api.api:app --reload
 ```
 
 Documentación interactiva en: http://localhost:8000/docs
@@ -345,7 +345,7 @@ Antes, crea el repositorio vacío en https://github.com/new.
 | Error al instalar `psycopg` | Usa la forma `psycopg[binary]` con comillas, como en el paso 4.4 |
 | `psql` no se reconoce | Agrega la carpeta `bin` de PostgreSQL al PATH, o usa pgAdmin 4 |
 | Error de autenticación en PostgreSQL | Revisa la contraseña en `DATABASE_URL` |
-| Puerto 8501 ocupado | `streamlit run app.py --server.port 8502` |
+| Puerto 8501 ocupado | `streamlit run src/dashboard/app.py --server.port 8502` |
 | PowerShell no deja activar `.venv` | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 
 ---
@@ -357,5 +357,5 @@ Antes, crea el repositorio vacío en https://github.com/new.
 - [ ] PostgreSQL instalado y base `opendata` creada (opcional si se usa SQLite)
 - [ ] Entorno virtual creado y activado
 - [ ] Librerías instaladas (`pip list`)
-- [ ] Proyecto ejecutándose con `streamlit run app.py`
+- [ ] Proyecto ejecutándose con `streamlit run src/dashboard/app.py`
 - [ ] Repositorio subido a GitHub

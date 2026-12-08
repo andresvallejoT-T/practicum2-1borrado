@@ -10,7 +10,7 @@ try {
     $env:PGPASSWORD = $Conexion.password
     $env:PGCLIENTENCODING = 'UTF8'
     $Nombre = if ($Tipo -eq 'revision') { '03_consultas_relacionales.sql' } else { '02_consultas_verificacion.sql' }
-    $Sql = Join-Path $PSScriptRoot ('sql\' + $Nombre)
+    $Sql = Join-Path $Proyecto ('sql\' + $Nombre)
     Invoke-Paso (Join-Path $Proyecto '.local\pgsql\bin\psql.exe') @(
         '-X','-h','127.0.0.1','-p',([string]$Conexion.port),'-U','opendata','-d','opendata',
         '-v','ON_ERROR_STOP=1','-P','pager=off','-f',$Sql)

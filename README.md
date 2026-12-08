@@ -1,9 +1,106 @@
-# practicum2-1borrado
+# opendata-etl (practicum2-1borrado)
 
-Sistema ETL de CSV con normalización, validación, catálogo, persistencia con
-SQLAlchemy, API FastAPI y tablero Streamlit. Integra dos fuentes CSV por código DPA y año según el diagrama entidad-relación.
+Sistema ETL de fuentes abiertas (CSV y Excel) con normalización, validación,
+catálogo, persistencia con SQLAlchemy, API FastAPI y tablero Streamlit. Integra
+dos fuentes por código DPA y año según el diagrama entidad-relación.
 Cada instalación tiene su propia base de datos local; clonar el repositorio no
 copia los datos ni las contraseñas de otro compañero. No requiere Docker.
+
+## Estructura del proyecto
+
+```text
+opendata-etl/
+├── README.md
+├── PLANIFICACION.md         # fases, estado y próximos pasos
+├── docs/                    # catálogo de fuentes, modelo relacional, guías
+├── data/
+│   ├── raw/                 # archivos descargados (ignorados en git)
+│   └── ejemplos/            # CSV sintéticos para la demo y las pruebas
+├── src/
+│   ├── extract/             # Extractor (CSV y Excel), FuenteDatos
+│   ├── transform/           # Transformador
+│   ├── load/                # modelo, GestorPersistencia, MonitorEjecucion
+│   ├── api/                 # API FastAPI (src.api.api:app)
+│   ├── dashboard/           # tablero Streamlit (src/dashboard/app.py)
+│   ├── PipelineETL.py       # orquesta extract -> transform -> load
+│   ├── demo.py              # fuentes de ejemplo
+│   └── rutas.py             # rutas del proyecto (raíz, data/raw, .local)
+├── sql/                     # esquema DDL y consultas de verificación
+├── scripts/                 # instaladores PowerShell para Windows
+├── tests/                   # pruebas unitarias y verificación con PostgreSQL
+└── local.py                 # lanzador: iniciar | verificar | pruebas | api | web | sql
+```
+
+Todo se ejecuta **desde la raíz del proyecto** (`local.py` ya lo hace).
+Los imports usan el paquete `src`, por ejemplo `from src.extract.Extractor import Extractor`.
+
+## Extracción de archivos
+
+El extractor acepta `.csv`/`.txt` (separador `,` `;` tab o `|`, UTF-8 o
+Windows-1252) y Excel `.xlsx`/`.xlsm`. Copia los archivos a `data/raw/`:
+
+```python
+from src.extract.Extractor import Extractor
+from src.rutas import DATA_RAW
+
+e = Extractor()
+ruc = e.leer_archivo(DATA_RAW / "SRI_RUC_Loja.csv")
+inec = e.leer_archivo(DATA_RAW / "Tabulados_Estimacion_Proyeccion_v2.xlsx", hoja="3.7")
+e.listar_hojas((DATA_RAW / "Tabulados_Estimacion_Proyeccion_v2.xlsx").read_bytes())
+```
+
+En Excel, si el libro tiene varias hojas hay que indicar `hoja`. El extractor
+detecta la tabla, une los encabezados de varias filas combinadas
+(`Estimaciones - 2010 - Hombre`) y omite filas vacías y notas al pie. Si la
+detección falla en alguna hoja, pasa `fila_encabezado=` (1 = primera fila).
+En el tablero, al subir un Excel aparece un selector de hoja.
+Ver [docs/catalogo_fuentes.md](docs/catalogo_fuentes.md).
+
+## Transformación de las fuentes reales
+
+`src/transform/fuentes.py` lleva cada fuente al formato que carga el pipeline
+(`codigo_dpa`, `territorio`, `provincia`, `anio` y `valor` o `ruc`):
+
+| Perfil | Clase | Qué hace |
+|---|---|---|
+| `inec` | `TransformadorINEC` | Hojas anchas (3.1–3.6): toma la fila `Total` (o la `categoria` indicada) y el `sexo` (`Total`, `Hombre`, `Mujer`) y pasa las columnas por año a filas. Hojas largas (3.7, 3.8): pide `indicador` (p. ej. `Razón de Dependencia Total`) y, si hay columna Área, `area`. Quita `Total Nacional` y valida códigos DPA, años y números. |
+| `sri` | `TransformadorSRI` | Valida el RUC (13 dígitos), saca el año de `FECHA_INICIO_ACTIVIDADES` y asigna el DPA del cantón con el `CatalogoDPA` armado desde la hoja del INEC. Opciones: `anio_min`, `anio_max`, `estados`, `provincias`. |
+
+Las filas descartadas se cuentan aparte: las **filtradas** (otra categoría,
+años o estados fuera de lo pedido) y las **rechazadas** (datos inválidos).
+Las rechazadas se guardan en las métricas de calidad y bajan la completitud.
+
+```python
+from src.PipelineETL import PipelineETL
+from src.rutas import DATA_RAW
+
+def meta(nombre, codigo, estructura):
+    return {"nombre": nombre, "publicador": "INEC/SRI", "url_descarga": "…", "licencia": "…",
+            "fecha_actualizacion": "2026-01-01", "indicador_codigo": codigo,
+            "indicador_nombre": codigo, "unidad": "…", "estructura": estructura}
+
+fuentes = [
+    {"nombre": "INEC", "archivo": "Tabulados_Estimacion_Proyeccion_v2.xlsx", "hoja": "3.3",
+     "contenido": (DATA_RAW / "Tabulados_Estimacion_Proyeccion_v2.xlsx").read_bytes(),
+     "metadatos": meta("INEC", "inec_poblacion", "agregada"), "transformacion": {"perfil": "inec"}},
+    {"nombre": "SRI", "archivo": "SRI_RUC_Loja.csv",
+     "contenido": (DATA_RAW / "SRI_RUC_Loja.csv").read_bytes(),
+     "metadatos": meta("SRI", "sri_ruc_nuevos", "registro"),
+     "transformacion": {"perfil": "sri", "anio_min": 2010, "provincias": ["LOJA"]}},
+]
+PipelineETL().ejecutar_dos_fuentes_csv(fuentes)
+```
+
+En el tablero, elige la transformación **INEC** o **SRI** en cada fuente.
+
+## Pruebas
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -t .
+```
+
+Las pruebas usan datos sintéticos. Si los archivos reales están en
+`data/raw/`, también se prueban con ellos.
 
 ## Instalación desde cero para compañeros (Windows de 64 bits)
 
@@ -20,7 +117,7 @@ los ejemplos. Cierra pgAdmin antes de ejecutarlo. Omite `-ConDemo` si quieres la
 base vacía. No cambia la política permanente de PowerShell ni requiere Docker.
 
 La [guía de scripts](scripts/README.md) explica cada paso, requisitos y solución
-de errores. Las consultas para abrir en Query Tool están en [scripts/sql](scripts/sql).
+de errores. Las consultas para abrir en Query Tool están en [sql](sql).
 Para ejecutar las consultas desde PowerShell:
 
 ```powershell
@@ -56,7 +153,7 @@ Ejecuta desde la carpeta donde quieras guardar el proyecto:
 
 ```powershell
 git clone https://github.com/andresvallejoT-T/practicum2-1borrado.git
-cd practicum2-1borrado
+cd practicum2-1borrado   # carpeta del proyecto
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pip check
@@ -188,13 +285,6 @@ indica arriba. Si mueves el repositorio, vuelve a crear el acceso directo.
   Si quieren compartir datos reales entre equipos, necesitan una base compartida
   o una exportación/importación; esta guía configura bases independientes.
 
-## Estado de publicación
-
-Los pasos anteriores requieren publicar la versión actual completa del código,
-incluidas las carpetas `scripts` y `ejemplos`, el modelo relacional y los lanzadores.
-Al preparar esta guía, los cambios siguen locales y todavía no se han
-subido a GitHub. Una clonación no recibe esos archivos hasta que se publiquen.
-
 ## Entorno local preparado (26 de noviembre de 2026)
 
 - Python 3.11.9 y dependencias de `requirements.txt` instaladas en `.venv`.
@@ -249,7 +339,7 @@ local. No publiques ese archivo. La configuración de pgAdmin y el acceso
 directo deben prepararse por separado en los equipos de los compañeros.
 
 El modelo actual y las pruebas están documentados en [MODELO_RELACIONAL.md](MODELO_RELACIONAL.md).
-La definición de tablas está en `modelo.py` y el DDL PostgreSQL en `scripts/sql/01_esquema.sql`.
+La definición de tablas está en `src/load/modelo.py` y el DDL PostgreSQL en `sql/01_esquema.sql`.
 
 - Carga inicial: 4 observaciones de 2 indicadores, 2 fuentes y 2 versiones.
 - Recarga: 0 observaciones nuevas; versiones e histórico conservados.
